@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title> Stopwatch</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Use Inter font family -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0d1117; /* Dark background */
+            /* Add a subtle radial gradient for depth */
+            background-image: radial-gradient(circle at 50% 10%, #1e2430 0%, #0d1117 70%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+        }
+        
+        /* Custom Digital Display with Neon Glow */
+        .stopwatch-display {
+            font-family: 'Inter', monospace;
+            font-weight: 200;
+            color: #10b981; /* Default time color: Emerald 500 */
+            /* Subtle neon glow */
+            text-shadow: 
+                0 0 8px rgba(16, 185, 129, 0.6), /* Emerald 500 light */
+                0 0 15px rgba(16, 185, 129, 0.4); 
+        }
+
+        /* Custom shade for lap list alternating background */
+        .bg-gray-750 {
+            background-color: #303741; /* Slightly darker than 700 */
+        }
+
+        /* Custom aesthetics for buttons */
+        .btn-base {
+            padding: 1rem 1.5rem;
+            border-radius: 9999px;
+            font-weight: 600;
+            transition: all 0.1s ease-out; /* Smoother, faster transition */
+            /* Enhanced shadow for a lifted look */
+            box-shadow: 0 8px 15px -3px rgba(0, 0, 0, 0.5), 0 4px 6px -4px rgba(0, 0, 0, 0.3);
+        }
+        .btn-base:hover {
+            opacity: 0.9;
+        }
+        .btn-base:active {
+            transform: translateY(2px); /* Press down effect */
+            box-shadow: 0 2px 4px -1px rgba(0, 0, 0, 0.2);
+        }
+        .btn-start {
+            background-color: #059669; /* Emerald 600 */
+            color: white;
+            /* Subtle gradient */
+            background-image: linear-gradient(to bottom, #10b981, #059669);
+            border: 1px solid #059669;
+        }
+        .btn-pause {
+            background-color: #dc2626; /* Red 600 */
+            color: white;
+            background-image: linear-gradient(to bottom, #ef4444, #dc2626);
+            border: 1px solid #dc2626;
+        }
+        .btn-control {
+            background-color: #374151; /* Gray 700 */
+            color: #d1d5db; /* Gray 300 */
+            border: 1px solid #4b5563; /* Gray 600 */
+        }
+
+        /* Styling for the scrollable lap list area */
+        #lapList::-webkit-scrollbar {
+            width: 8px;
+        }
+        #lapList::-webkit-scrollbar-thumb {
+            background-color: #4b5563; /* Gray 600 */
+            border-radius: 4px;
+        }
+        #lapList::-webkit-scrollbar-track {
+            background: #1f2937; /* Gray 800 */
+        }
+    </style>
+</head>
+<body>
+
+    <div id="app" class="w-full max-w-md bg-gray-900 p-8 rounded-3xl shadow-2xl space-y-8 border border-gray-700/50">
+        <!-- Title and Status -->
+        <header class="text-center space-y-2">
+            <h1 class="text-4xl font-extrabold text-white">Stopwatch</h1>
+            <p id="status" class="text-lg font-medium text-gray-400">Stopped</p>
+        </header>
+
+        <!-- Time Display -->
+        <div class="text-center py-4">
+            <!-- Adjusted classes: reduced base size to text-6xl, scaled up to text-8xl on medium screens, and added leading-none to control vertical spacing. -->
+            <div id="display" class="stopwatch-display text-6xl sm:text-7xl md:text-8xl tracking-tight leading-none">
+                <span id="hours">00</span>:<span id="minutes">00</span>:<span id="seconds">00</span>.<span id="milliseconds" class="text-4xl sm:text-5xl text-gray-400 opacity-75">00</span>
+            </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="flex justify-center gap-4 p-4">
+            <button id="lapResetBtn" class="btn-base btn-control hover:bg-gray-700 w-28">Lap</button>
+            <button id="startPauseBtn" class="btn-base btn-start w-40">Start</button>
+        </div>
+
+        <!-- Lap Times List -->
+        <div class="space-y-4 pt-4">
+            <h2 class="text-xl font-semibold text-gray-300 border-b border-gray-700 pb-2">Lap Times</h2>
+            <ul id="lapList" class="max-h-64 overflow-y-auto space-y-2 pr-2">
+                <!-- Lap items will be inserted here -->
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        // --- State Variables ---
+        let timerInterval = null; // Stores the setInterval ID
+        let elapsedTime = 0;    // Total elapsed time in milliseconds
+        let isRunning = false;
+        let laps = [];
+
+        // --- DOM Element References ---
+        const displayEl = document.getElementById('display');
+        const startPauseBtn = document.getElementById('startPauseBtn');
+        const lapResetBtn = document.getElementById('lapResetBtn');
+        const lapListEl = document.getElementById('lapList');
+        const statusEl = document.getElementById('status');
+        const hEl = document.getElementById('hours');
+        const mEl = document.getElementById('minutes');
+        const sEl = document.getElementById('seconds');
+        const msEl = document.getElementById('milliseconds');
+
+        /**
+         * Formats a number to always have at least two digits, zero-padded.
+         * @param {number} num - The number to pad.
+         * @returns {string} The zero-padded string.
+         */
+        function pad(num) {
+            return num.toString().padStart(2, '0');
+        }
+        
+        /**
+         * Formats milliseconds to two digits (0-99).
+         * @param {number} ms - The number of milliseconds (0-999).
+         * @returns {string} The two-digit padded string (00-99).
+         */
+        function padMs(ms) {
+            return Math.floor(ms / 10).toString().padStart(2, '0');
+        }
+
+        /**
+         * Updates the time display on the UI based on the current elapsedTime.
+         */
+        function updateTimeDisplay() {
+            // Calculate time units
+            const time = elapsedTime;
+            
+            const hours = Math.floor(time / 3600000);
+            const minutes = Math.floor((time % 3600000) / 60000);
+            const seconds = Math.floor((time % 60000) / 1000);
+            const milliseconds = Math.floor(time % 1000);
+
+            // Update DOM
+            hEl.textContent = pad(hours);
+            mEl.textContent = pad(minutes);
+            sEl.textContent = pad(seconds);
+            msEl.textContent = padMs(milliseconds);
+        }
+
+        /**
+         * Starts or pauses the stopwatch.
+         */
+        function startStop() {
+            if (isRunning) {
+                // PAUSE logic
+                clearInterval(timerInterval);
+                isRunning = false;
+                
+                // Update button text and style
+                startPauseBtn.textContent = 'Start';
+                startPauseBtn.classList.remove('btn-pause');
+                startPauseBtn.classList.add('btn-start');
+
+                // Update control button to Reset
+                lapResetBtn.textContent = 'Reset';
+
+                statusEl.textContent = 'Paused';
+            } else {
+                // START logic
+                const startTime = Date.now() - elapsedTime; // Calculate when the timer should have started
+                
+                // Use a 10ms interval for smoother millisecond display
+                timerInterval = setInterval(() => {
+                    elapsedTime = Date.now() - startTime;
+                    updateTimeDisplay();
+                }, 10);
+                
+                isRunning = true;
+                
+                // Update button text and style
+                startPauseBtn.textContent = 'Pause';
+                startPauseBtn.classList.remove('btn-start');
+                startPauseBtn.classList.add('btn-pause');
+
+                // Update control button to Lap
+                lapResetBtn.textContent = 'Lap';
+
+                statusEl.textContent = 'Running';
+            }
+        }
+
+        /**
+         * Resets the stopwatch to zero.
+         */
+        function resetStopwatch() {
+            clearInterval(timerInterval);
+            isRunning = false;
+            elapsedTime = 0;
+            laps = [];
+
+            updateTimeDisplay();
+            lapListEl.innerHTML = '';
+            
+            // Reset buttons
+            startPauseBtn.textContent = 'Start';
+            startPauseBtn.classList.remove('btn-pause');
+            startPauseBtn.classList.add('btn-start');
+            lapResetBtn.textContent = 'Lap'; // Default state is Lap
+
+            statusEl.textContent = 'Stopped';
+        }
+
+        /**
+         * Records a lap time or resets the stopwatch based on the running state.
+         */
+        function lapOrReset() {
+            if (isRunning) {
+                recordLap();
+            } else {
+                // Only reset if the timer is paused (lapResetBtn text is 'Reset')
+                if (lapResetBtn.textContent === 'Reset') {
+                    resetStopwatch();
+                }
+            }
+        }
+
+        /**
+         * Records the current lap time.
+         */
+        function recordLap() {
+            if (!isRunning) return;
+
+            // Calculate current lap time
+            // The total time of all previous laps combined
+            const lastTotalLapTime = laps.reduce((sum, lap) => sum + lap.lapTimeMs, 0); 
+            const currentLapTime = elapsedTime - lastTotalLapTime;
+            
+            // Format time difference
+            const formatTimeDiff = (ms) => {
+                const h = Math.floor(ms / 3600000);
+                const m = Math.floor((ms % 3600000) / 60000);
+                const s = Math.floor((ms % 60000) / 1000);
+                const msPadded = padMs(ms % 1000);
+                
+                // Only show hours if time is >= 1 hour
+                let timeString = `${pad(m)}:${pad(s)}.${msPadded}`;
+                if (h > 0) {
+                    timeString = `${pad(h)}:${timeString}`;
+                }
+                return timeString;
+            };
+
+            const lapObject = {
+                lapNumber: laps.length + 1,
+                totalTimeMs: elapsedTime,
+                lapTimeMs: currentLapTime,
+            };
+
+            laps.push(lapObject);
+
+            // Determine the background class for alternating colors
+            // Note: laps.length refers to the NEW total number of laps
+            const lapClass = (laps.length % 2 === 0) ? 'bg-gray-750' : 'bg-gray-800'; 
+            
+            // Create list item for the lap
+            const listItem = document.createElement('li');
+            // Updated classes for better contrast and separation
+            listItem.className = `flex justify-between text-lg text-gray-200 p-3 rounded-lg shadow-md border-b border-gray-700 transition-colors duration-150 ${lapClass}`;
+            
+            const totalTimeString = formatTimeDiff(lapObject.totalTimeMs);
+            const lapTimeString = formatTimeDiff(lapObject.lapTimeMs);
+
+            listItem.innerHTML = `
+                <span class="font-bold text-gray-400">LAP ${lapObject.lapNumber}</span>
+                <span class="text-md font-medium text-gray-300">(${lapTimeString})</span>
+                <span class="font-mono text-white">${totalTimeString}</span>
+            `;
+
+            // Insert new lap at the top
+            lapListEl.prepend(listItem);
+        }
+
+        // --- Event Listeners ---
+        startPauseBtn.addEventListener('click', startStop);
+        lapResetBtn.addEventListener('click', lapOrReset);
+
+        // Initial setup
+        updateTimeDisplay();
+
+    </script>
+</body>
+</html>
